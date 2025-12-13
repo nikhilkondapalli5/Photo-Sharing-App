@@ -10,6 +10,13 @@ import useStore from '../../lib/store';
 import { fetchUserPhotos, fetchUser, addComment, toggleLike, deletePhoto, deleteComment } from '../../lib/api';
 import './styles.css';
 
+import { io } from "socket.io-client";
+
+const socket = io("http://localhost:3001", {
+  withCredentials: true
+});
+
+
 function UserPhotos({ userId, photoIndex }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const { advancedFeaturesEnabled, currentUser: loggedInUser } = useStore();
@@ -103,6 +110,33 @@ function UserPhotos({ userId, photoIndex }) {
     }
   }, [photos, photoIndex]);
 
+  useEffect(() => {
+    socket.on("connect", () => {
+      console.log("Connected to socket:", socket.id);
+    });
+  
+    socket.on("photo-like-updated", (data) => {
+      console.log("Received update:", data);
+  
+      // Update only the affected photo's like list
+      queryClient.setQueryData(['photos', userId], (oldPhotos) => {
+        if (!oldPhotos) return oldPhotos;
+  
+        return oldPhotos.map(photo =>
+          photo._id === data.photoId
+            ? { ...photo, likes: data.likeList }
+            : photo
+        );
+      });
+    });
+  
+    // Cleanup when component unmounts
+    return () => {
+      socket.off("photo-like-updated");
+    };
+  }, [userId, queryClient]);
+  
+
   const formatDateTime = (dateTimeStr) => {
     const date = new Date(dateTimeStr);
     return date.toLocaleString('en-US', {
@@ -187,7 +221,7 @@ function UserPhotos({ userId, photoIndex }) {
                   {isLiked ? "Unlike" : "Like"}
                 </Button>
               )}
-              {photo.user_id === user._id && (
+              {photo.user_id.toString() === loggedInUser._id.toString() && (
                 <Button
                   variant="outlined"
                   color="error"
@@ -196,6 +230,7 @@ function UserPhotos({ userId, photoIndex }) {
                   Delete Photo
                 </Button>
               )}
+
 
               <Typography>{photo.likes?.length || 0} likes</Typography>
             </Box>
@@ -216,7 +251,7 @@ function UserPhotos({ userId, photoIndex }) {
                     </Typography>
                     <Typography style={{ marginTop: '5px' }}>{comment.comment}</Typography>
 
-                    {comment.user._id === user._id && (
+                    {comment.user._id.toString() === loggedInUser._id.toString() && (
                       <Button
                         size="small"
                         color="error"
@@ -225,6 +260,7 @@ function UserPhotos({ userId, photoIndex }) {
                         Delete
                       </Button>
                     )}
+
 
                   </div>
                 ))}
@@ -289,15 +325,15 @@ function UserPhotos({ userId, photoIndex }) {
                   </Button>
                 )}
 
-                {photo.user_id === loggedInUser._id && (
-                    <Button
-                      variant="outlined"
-                      color="error"
-                      onClick={() => deletePhotoMutation.mutate(photo._id)}
-                    >
-                      Delete Photo
-                    </Button>
-                  )}
+                {photo.user_id.toString() === loggedInUser._id.toString() && (
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    onClick={() => deletePhotoMutation.mutate(photo._id)}>
+                    Delete Photo
+                  </Button>
+                )}
+
                 <Typography>{photo.likes?.length || 0} likes</Typography>
               </Box>
 
@@ -319,7 +355,7 @@ function UserPhotos({ userId, photoIndex }) {
                         {comment.comment}
                       </Typography>
 
-                      {comment.user._id === loggedInUser._id && (
+                      {comment.user._id.toString() === loggedInUser._id.toString() && (
                         <Button
                           size="small"
                           color="error"

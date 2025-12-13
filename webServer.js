@@ -13,6 +13,9 @@ import session from "express-session";
 import { fileURLToPath } from 'url';
 import path, { dirname } from 'path';
 import multer from "multer";
+import http from "http";
+import { Server as SocketIOServer } from "socket.io";
+
 // ToDO - Your submission should work without this line. Comment out or delete this line for tests and before submission!
 // import models from "./modelData/photoApp.js";
 
@@ -27,6 +30,7 @@ const app = express();
 
 const __filename2 = fileURLToPath(import.meta.url);
 const __dirname2 = path.dirname(__filename2);
+
 
 // Enable CORS for all routes with credentials
 app.use((req, res, next) => {
@@ -475,7 +479,14 @@ app.post('/photos/like/:photoId', requireAuth, async (req, res) => {
 
     await photo.save();
 
-    // Return normalized likes so the frontend sees updated values
+    const io = req.app.get("socketio");
+
+    // Broadcast event to all listening clients
+    io.emit("photo-like-updated", {
+      photoId: photo._id.toString(),
+      likeList: photo.likes.map(id => id.toString())
+    });
+
     return res.status(200).send({
       likes: photo.likes.map(id => id.toString()),
       likedByUser: !alreadyLiked
@@ -485,6 +496,7 @@ app.post('/photos/like/:photoId', requireAuth, async (req, res) => {
     return res.status(500).send("Error liking photo");
   }
 });
+
 
 app.delete('/comments/:commentId', requireAuth, async (req, res) => {
   const commentId = req.params.commentId;
@@ -561,10 +573,10 @@ app.delete('/user/:id', requireAuth, async (req, res) => {
   }
 
   try {
-    // 1. Delete the user record
+    // 1. Deletes the user record
     await User.deleteOne({ _id: userId });
 
-    // 2. Delete all photos owned by this user
+    // 2. Deletes all photos owned by this user
     const photos = await Photo.find({ user_id: userId });
 
     for (const photo of photos) {
@@ -577,7 +589,7 @@ app.delete('/user/:id', requireAuth, async (req, res) => {
 
     await Photo.deleteMany({ user_id: userId });
 
-    // 3. Delete all comments written by this user on ANY photo
+    // 3. Deletes all comments written by this user on ANY photo
     await Photo.updateMany(
       {},
       { $pull: { comments: { user_id: userId } } }
@@ -641,12 +653,40 @@ app.post('/photos/new', requireAuth, upload.single('uploadedphoto'), async (req,
 
 
 
-const server = app.listen(portno, function () {
-  const port = server.address().port;
-  console.log(
-    "Listening at http://localhost:" +
-    port +
-    " exporting the directory " +
-    __dirname
-  );
+// const server = app.listen(portno, function () {
+//   const port = server.address().port;
+//   console.log(
+//     "Listening at http://localhost:" +
+//     port +
+//     " exporting the directory " +
+//     __dirname
+//   );
+// });
+
+// Create an HTTP server manually instead of app.listen
+const httpServer = http.createServer(app);
+
+// Attach socket.io
+const io = new SocketIOServer(httpServer, {
+  cors: {
+    origin: "http://localhost:5173",
+    credentials: true
+  }
 });
+
+// Start the server
+httpServer.listen(portno, () => {
+  console.log(`Listening at http://localhost:${portno}`);
+});
+
+// Add socket connection listener
+io.on("connection", (socket) => {
+  console.log("Client connected:", socket.id);
+
+  socket.on("disconnect", () => {
+    console.log("Client disconnected:", socket.id);
+  });
+});
+
+// Make socket available to routes
+app.set("socketio", io);
