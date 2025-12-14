@@ -1,13 +1,15 @@
+
 import React, { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import {
   Typography, Card, CardContent, CardMedia, Divider,
-  Button, Box, TextField
+  Button, Box
 } from '@mui/material';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { MentionsInput, Mention } from 'react-mentions';
 import useStore from '../../lib/store';
-import { fetchUserPhotos, fetchUser, addComment, toggleLike, deletePhoto, deleteComment } from '../../lib/api';
+import { fetchUserPhotos, fetchUser, addComment, toggleLike, deletePhoto, deleteComment, fetchUsers } from '../../lib/api';
 import './styles.css';
 
 import { io } from "socket.io-client";
@@ -26,7 +28,7 @@ function UserPhotos({ userId, photoIndex }) {
   const queryClient = useQueryClient();
 
   const commentMutation = useMutation({
-    mutationFn: ({ photoId, text }) => addComment(photoId, text),
+    mutationFn: ({ photoId, text, mentions }) => addComment(photoId, text, mentions),
     onSuccess: () => {
       queryClient.invalidateQueries(['photos', userId]);
     },
@@ -38,7 +40,7 @@ function UserPhotos({ userId, photoIndex }) {
       // Optimistically update the cache immediately
       queryClient.setQueryData(['photos', userId], (oldPhotos) => {
         if (!oldPhotos) return oldPhotos;
-        
+
         const updated = oldPhotos.map(photo => {
           if (photo._id === photoId) {
             return {
@@ -48,10 +50,10 @@ function UserPhotos({ userId, photoIndex }) {
           }
           return photo;
         });
-        
+
         return updated;
       });
-      
+
       // Force a refetch to ensure consistency
       await queryClient.invalidateQueries(['photos', userId]);
       await queryClient.refetchQueries(['photos', userId]);
@@ -71,14 +73,29 @@ function UserPhotos({ userId, photoIndex }) {
       queryClient.invalidateQueries(['photos', userId]);
     },
   });
-  
-  
+
+
 
   const handleCommentSubmit = (photoId) => {
-    const text = commentText[photoId]?.trim();
-    if (!text) return;
+    const rawText = commentText[photoId]?.trim();
+    if (!rawText) return;
 
-    commentMutation.mutate({ photoId, text });
+    // Extract mentions and clean text
+    // react-mentions default markup is @[display](id)
+    const mentionRegex = /@\[(.*?)\]\((.*?)\)/g;
+    const mentions = [];
+    let match;
+
+    // Find all matches
+    while ((match = mentionRegex.exec(rawText)) !== null) {
+      mentions.push(match[2]); // The ID is in the second capturing group
+    }
+
+    // Replace markup with just the display name for the stored comment text
+    // e.g. "Hello @[Rey Kenobi](123)" -> "Hello @Rey Kenobi"
+    const cleanText = rawText.replace(mentionRegex, '@$1');
+
+    commentMutation.mutate({ photoId, text: cleanText, mentions });
 
     setCommentText((prev) => ({
       ...prev,
@@ -98,7 +115,19 @@ function UserPhotos({ userId, photoIndex }) {
     enabled: !!userId,
   });
 
-  const userName = user ? `${user.first_name} ${user.last_name}` : '';
+  // Fetch all users for mention autocomplete
+  const { data: allUsers = [] } = useQuery({
+    queryKey: ['users'],
+    queryFn: fetchUsers,
+  });
+
+  // Transform users for react-mentions
+  const usersForMentions = allUsers.map(u => ({
+    id: u._id,
+    display: `${u.first_name} ${u.last_name} `
+  }));
+
+  const userName = user ? `${user.first_name} ${user.last_name} ` : '';
   const loading = isLoadingPhotos || isLoadingUser;
 
   useEffect(() => {
@@ -114,14 +143,14 @@ function UserPhotos({ userId, photoIndex }) {
     socket.on("connect", () => {
       console.log("Connected to socket:", socket.id);
     });
-  
+
     socket.on("photo-like-updated", (data) => {
       console.log("Received update:", data);
-  
+
       // Update only the affected photo's like list
       queryClient.setQueryData(['photos', userId], (oldPhotos) => {
         if (!oldPhotos) return oldPhotos;
-  
+
         return oldPhotos.map(photo =>
           photo._id === data.photoId
             ? { ...photo, likes: data.likeList }
@@ -129,13 +158,71 @@ function UserPhotos({ userId, photoIndex }) {
         );
       });
     });
-  
+
+    socket.on("new-comment", (data) => {
+      console.log("Received new comment:", data);
+
+      // Invalidate queries to force a refetch (robust fallback)
+      queryClient.invalidateQueries(['photos', userId]);
+
+      queryClient.setQueryData(['photos', userId], (oldPhotos) => {
+        if (!oldPhotos) return oldPhotos;
+
+        return oldPhotos.map(photo => {
+          // Ensure ID comparison is safe (string vs string)
+          if (photo._id.toString() === data.photoId.toString()) {
+            // Check if comment already exists to prevent duplicates
+            const commentExists = photo.comments.some(c => c._id.toString() === data.comment._id.toString());
+            if (commentExists) return photo;
+
+            return {
+              ...photo,
+              comments: [...photo.comments, data.comment]
+            };
+          }
+          return photo;
+        });
+      });
+    });
+
+    socket.on("delete-comment", (data) => {
+      console.log("Received delete comment:", data);
+      queryClient.invalidateQueries(['photos', userId]);
+
+      queryClient.setQueryData(['photos', userId], (oldPhotos) => {
+        if (!oldPhotos) return oldPhotos;
+
+        return oldPhotos.map(photo => {
+          if (photo._id.toString() === data.photoId.toString()) {
+            return {
+              ...photo,
+              comments: photo.comments.filter(c => c._id.toString() !== data.commentId.toString())
+            };
+          }
+          return photo;
+        });
+      });
+    });
+
+    socket.on("delete-photo", (data) => {
+      console.log("Received delete photo:", data);
+      queryClient.invalidateQueries(['photos', userId]);
+
+      queryClient.setQueryData(['photos', userId], (oldPhotos) => {
+        if (!oldPhotos) return oldPhotos;
+        return oldPhotos.filter(photo => photo._id.toString() !== data.photoId.toString());
+      });
+    });
+
     // Cleanup when component unmounts
     return () => {
       socket.off("photo-like-updated");
+      socket.off("new-comment");
+      socket.off("delete-comment");
+      socket.off("delete-photo");
     };
   }, [userId, queryClient]);
-  
+
 
   const formatDateTime = (dateTimeStr) => {
     const date = new Date(dateTimeStr);
@@ -167,7 +254,7 @@ function UserPhotos({ userId, photoIndex }) {
   // Helper function to check if logged-in user liked a photo
   const checkIsLiked = (photo) => {
     if (!loggedInUser?._id) return false;
-    
+
     const photoLikes = photo.likes?.map(id => id.toString()) || [];
     const userIdStr = loggedInUser._id.toString();
     return photoLikes.includes(userIdStr);
@@ -175,6 +262,56 @@ function UserPhotos({ userId, photoIndex }) {
 
   // Check if viewing own profile
   const isOwnProfile = loggedInUser?._id?.toString() === userId?.toString();
+
+  // Styles for react-mentions
+  const mentionStyle = {
+    control: {
+      backgroundColor: '#fff',
+      fontSize: 14,
+      fontWeight: 'normal',
+    },
+    '&singleLine': {
+      display: 'inline-block',
+      width: 180,
+      highlighter: {
+        padding: 1,
+        border: '2px inset transparent',
+      },
+      input: {
+        padding: 1,
+        border: '2px inset',
+      },
+    },
+    '&multiLine': {
+      control: {
+        fontFamily: 'monospace',
+        minHeight: 63,
+      },
+      highlighter: {
+        padding: 9,
+        border: '1px solid transparent',
+      },
+      input: {
+        padding: 9,
+        border: '1px solid silver',
+      },
+    },
+    suggestions: {
+      list: {
+        backgroundColor: 'white',
+        border: '1px solid rgba(0,0,0,0.15)',
+        fontSize: 14,
+      },
+      item: {
+        padding: '5px 15px',
+        borderBottom: '1px solid rgba(0,0,0,0.15)',
+        '&focused': {
+          backgroundColor: '#cee4e5',
+        },
+      },
+    },
+  };
+
 
   if (loading) {
     return <Typography variant="body1">Loading photos...</Typography>;
@@ -269,15 +406,24 @@ function UserPhotos({ userId, photoIndex }) {
 
             {/* Add comment input */}
             <div style={{ marginTop: '20px' }}>
-              <TextField
-                fullWidth
-                label="Add a comment"
-                value={commentText[photo._id] || ""}
-                onChange={(e) => setCommentText((prev) => ({ ...prev, [photo._id]: e.target.value }))}
-              />
+              <div style={{ marginBottom: '10px', border: '1px solid #ccc', borderRadius: '4px' }}>
+                <MentionsInput
+                  value={commentText[photo._id] || ""}
+                  onChange={(e) => setCommentText(prev => ({ ...prev, [photo._id]: e.target.value }))}
+                  style={mentionStyle}
+                  placeholder="Add a comment (type @ to mention)"
+                >
+                  <Mention
+                    trigger="@"
+                    data={usersForMentions}
+                    displayTransform={(id, display) => `@${display}`}
+                    style={{ backgroundColor: '#cee4e5' }}
+                  />
+                </MentionsInput>
+              </div>
+
               <Button
                 variant="contained"
-                style={{ marginTop: '10px' }}
                 onClick={() => handleCommentSubmit(photo._id)}
               >
                 Post Comment
@@ -350,7 +496,7 @@ function UserPhotos({ userId, photoIndex }) {
                           {comment.user.first_name} {comment.user.last_name}
                         </Link>
                       </Typography>
-                      
+
                       <Typography style={{ marginTop: '5px' }}>
                         {comment.comment}
                       </Typography>
@@ -371,15 +517,24 @@ function UserPhotos({ userId, photoIndex }) {
 
               {/* Add comment input for EACH photo */}
               <div style={{ marginTop: '20px' }}>
-                <TextField
-                  fullWidth
-                  label="Add a comment"
-                  value={commentText[photo._id] || ""}
-                  onChange={(e) => setCommentText((prev) => ({ ...prev, [photo._id]: e.target.value }))}
-                />
+                <div style={{ marginBottom: '10px', border: '1px solid #ccc', borderRadius: '4px' }}>
+                  <MentionsInput
+                    value={commentText[photo._id] || ""}
+                    onChange={(e) => setCommentText(prev => ({ ...prev, [photo._id]: e.target.value }))}
+                    style={mentionStyle}
+                    placeholder="Add a comment (type @ to mention)"
+                  >
+                    <Mention
+                      trigger="@"
+                      data={usersForMentions}
+                      displayTransform={(id, display) => `@${display}`}
+                      style={{ backgroundColor: '#cee4e5' }}
+                    />
+                  </MentionsInput>
+                </div>
+
                 <Button
                   variant="contained"
-                  style={{ marginTop: '10px' }}
                   onClick={() => handleCommentSubmit(photo._id)}
                 >
                   Post Comment

@@ -34,7 +34,7 @@ const __dirname2 = path.dirname(__filename2);
 
 // Enable CORS for all routes with credentials
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', 'http://localhost:5173');
+  res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
   res.header('Access-Control-Allow-Credentials', 'true');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
@@ -57,7 +57,7 @@ app.use(express.json());
 
 mongoose.Promise = bluebird;
 mongoose.set("strictQuery", false);
-mongoose.connect("mongodb://127.0.0.1/project3", {
+mongoose.connect("mongodb://127.0.0.1/project4", {
   useNewUrlParser: true,
   useUnifiedTopology: true,
 });
@@ -349,6 +349,42 @@ app.get('/user/:id', requireAuth, async (request, response) => {
 });
 
 /**
+ * URL /user/:id/highlights - Returns the most recent and most commented photo for a user
+ */
+app.get('/user/:id/highlights', requireAuth, async (request, response) => {
+  const userId = request.params.id;
+
+  try {
+    const user = await User.findById(userId).exec();
+    if (!user) {
+      return response.status(400).send("User not found");
+    }
+
+    const photos = await Photo.find({ user_id: userId }).exec();
+
+    if (photos.length === 0) {
+      return response.status(200).send({});
+    }
+
+    // 1. Most Recent
+    const sortedByDate = [...photos].sort((a, b) => new Date(b.date_time) - new Date(a.date_time));
+    const mostRecent = sortedByDate[0];
+
+    // 2. Most Commented
+    const sortedByComments = [...photos].sort((a, b) => (b.comments?.length || 0) - (a.comments?.length || 0));
+    const mostCommented = sortedByComments[0];
+
+    return response.status(200).send({
+      mostRecent: mostRecent,
+      mostCommented: mostCommented
+    });
+  } catch (err) {
+    console.error(err);
+    return response.status(500).send("Error fetching highlights");
+  }
+});
+
+/**
  * URL /photosOfUser/:id - Returns the Photos for User (id).
  */
 app.get('/photosOfUser/:id', requireAuth, async (request, response) => {
@@ -367,7 +403,7 @@ app.get('/photosOfUser/:id', requireAuth, async (request, response) => {
       { user_id: userId },
       '_id user_id file_name date_time comments likes'
     ).exec();
-    
+
 
     // Process photos to populate comment user information
     const photosWithComments = await Promise.all(
@@ -413,7 +449,7 @@ app.get('/photosOfUser/:id', requireAuth, async (request, response) => {
       }
       return new Date(b.date_time) - new Date(a.date_time);
     });
-    
+
 
     return response.status(200).send(photosWithComments);
   } catch (err) {
@@ -428,7 +464,7 @@ app.get('/photosOfUser/:id', requireAuth, async (request, response) => {
  */
 app.post('/commentsOfPhoto/:photo_id', requireAuth, async (req, res) => {
   const photoId = req.params.photo_id;
-  const { comment } = req.body;
+  const { comment, mentions } = req.body;
 
   if (!comment || comment.trim().length === 0) {
     return res.status(400).send("Empty comment not allowed");
@@ -440,18 +476,82 @@ app.post('/commentsOfPhoto/:photo_id', requireAuth, async (req, res) => {
       return res.status(400).send("Photo not found");
     }
 
+    // Validate mentions if provided
+    let validMentions = [];
+    if (mentions && Array.isArray(mentions) && mentions.length > 0) {
+      // Check if all mentioned users exist
+      const mentionedUsers = await User.find({ _id: { $in: mentions } }).exec();
+      if (mentionedUsers.length !== mentions.length) {
+        return res.status(400).send("One or more mentioned users do not exist");
+      }
+      validMentions = mentions;
+    }
+
     const newComment = {
       comment: comment,
+      user_id: req.session.user_id,
       date_time: new Date(),
-      user_id: req.session.user_id
+      mentions: validMentions
     };
 
     photo.comments.push(newComment);
     await photo.save();
 
-    return res.status(200).send(newComment);
+    // Populate the user info for the new comment to send back complete data
+    const user = await User.findById(req.session.user_id, 'first_name last_name').lean().exec();
+    const commentWithUser = {
+      ...newComment,
+      _id: photo.comments[photo.comments.length - 1]._id, // Get the ID of the newly added comment
+      user: user
+    };
+
+    // Broadcast the new comment
+    const io = req.app.get("socketio");
+    if (io) {
+      console.log("Emitting new-comment event for photo:", photoId);
+      io.emit("new-comment", {
+        photoId: photoId,
+        comment: commentWithUser
+      });
+    } else {
+      console.log("Socket.io instance not found on req.app");
+    }
+
+    return res.status(200).send(photo);
   } catch (err) {
+    console.error("Error adding comment:", err);
     return res.status(500).send("Error adding comment");
+  }
+});
+
+/**
+ * URL /user/:id/mentions - Returns photos where the user is mentioned in comments
+ */
+app.get('/user/:id/mentions', requireAuth, async (req, res) => {
+  const userId = req.params.id;
+
+  try {
+    // Find photos where any comment has this userId in its mentions array
+    const photos = await Photo.find({
+      "comments.mentions": userId
+    }).exec();
+
+    // Transform to return relevant info
+    const mentionsList = await Promise.all(photos.map(async (photo) => {
+      const owner = await User.findById(photo.user_id, 'first_name last_name').exec();
+      return {
+        _id: photo._id,
+        file_name: photo.file_name,
+        user_id: photo.user_id,
+        first_name: owner.first_name,
+        last_name: owner.last_name
+      };
+    }));
+
+    return res.status(200).send(mentionsList);
+  } catch (err) {
+    console.error("Error fetching mentions:", err);
+    return res.status(500).send("Error fetching mentions");
   }
 });
 
@@ -525,6 +625,15 @@ app.delete('/comments/:commentId', requireAuth, async (req, res) => {
     comment.deleteOne();
     await photo.save();
 
+    // Broadcast delete-comment
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("delete-comment", {
+        photoId: photo._id,
+        commentId: commentId
+      });
+    }
+
     return res.status(200).send("Comment deleted");
   } catch (err) {
     console.error(err);
@@ -556,6 +665,14 @@ app.delete('/photos/:photoId', requireAuth, async (req, res) => {
 
     // Delete photo from DB
     await Photo.deleteOne({ _id: photoId });
+
+    // Broadcast delete-photo
+    const io = req.app.get("socketio");
+    if (io) {
+      io.emit("delete-photo", {
+        photoId: photoId
+      });
+    }
 
     return res.status(200).send("Photo deleted");
   } catch (err) {
@@ -669,7 +786,7 @@ const httpServer = http.createServer(app);
 // Attach socket.io
 const io = new SocketIOServer(httpServer, {
   cors: {
-    origin: "http://localhost:5173",
+    origin: "http://localhost:3000",
     credentials: true
   }
 });

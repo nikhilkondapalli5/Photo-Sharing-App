@@ -1,9 +1,9 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Typography, Button, Card, CardContent } from '@mui/material';
+import { Typography, Button, Card, CardContent, Box, CardMedia } from '@mui/material';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchUser, deleteUser } from '../../lib/api';
+import { fetchUser, deleteUser, fetchUserHighlights, fetchUserPhotos, fetchUserMentions } from '../../lib/api';
 import './styles.css';
 import useStore from "../../lib/store";
 
@@ -17,13 +17,34 @@ function UserDetail({ userId }) {
   const queryClient = useQueryClient();
 
 
-  const { data: user, isLoading, isError, error } = useQuery({
+  const { data: user, isLoading: isLoadingUser, isError, error } = useQuery({
     queryKey: ['user', userId],
     queryFn: () => fetchUser(userId),
     enabled: !!userId,
   });
 
-  if (isLoading) {
+  // Fetch highlights from backend
+  const { data: highlights, isLoading: isLoadingHighlights } = useQuery({
+    queryKey: ['userHighlights', userId],
+    queryFn: () => fetchUserHighlights(userId),
+    enabled: !!userId,
+  });
+
+  // Fetch mentions
+  const { data: mentions, isLoading: isLoadingMentions } = useQuery({
+    queryKey: ['userMentions', userId],
+    queryFn: () => fetchUserMentions(userId),
+    enabled: !!userId,
+  });
+
+  // We still need all photos to calculate the correct index for navigation
+  const { data: photos = [] } = useQuery({
+    queryKey: ['photos', userId],
+    queryFn: () => fetchUserPhotos(userId),
+    enabled: !!userId,
+  });
+
+  if (isLoadingUser || isLoadingHighlights) {
     return <Typography variant="body1">Loading user details...</Typography>;
   }
 
@@ -34,6 +55,14 @@ function UserDetail({ userId }) {
   if (!user) {
     return <Typography variant="body1">User not found.</Typography>;
   }
+
+  const { mostRecent: mostRecentPhoto, mostCommented: mostCommentedPhoto } = highlights || {};
+
+  // Helper to find index in the original photos array (which matches the UserPhotos view order)
+  const getPhotoIndex = (photoId) => {
+    return photos.findIndex(p => p._id === photoId);
+  };
+
   // Render user details
   return (
     <Card style={{ maxWidth: '800px', margin: '20px auto' }}>
@@ -81,11 +110,80 @@ function UserDetail({ userId }) {
 
               // Redirect
               navigate("/login", { replace: true });
-              
+
             }}
           >
             Delete My Account
           </Button>
+        )}
+
+        {/* NEW SECTION: Photo Highlights */}
+        {(mostRecentPhoto || mostCommentedPhoto) && (
+          <Box mt={4}>
+            <Typography variant="h6" gutterBottom>Photo Highlights</Typography>
+            <Box display="flex" gap={4} flexWrap="wrap">
+
+              {/* Most Recent Photo */}
+              {mostRecentPhoto && (
+                <Box>
+                  <Typography variant="subtitle2" gutterBottom>Most Recently Uploaded</Typography>
+                  <Link to={`/photos/${userId}/${getPhotoIndex(mostRecentPhoto._id)}`}>
+                    <CardMedia
+                      component="img"
+                      image={`/images/${mostRecentPhoto.file_name}`}
+                      alt="Most recent photo"
+                      style={{ width: 150, height: 150, objectFit: 'cover', borderRadius: 4, border: '1px solid #ccc' }}
+                    />
+                  </Link>
+                  <Typography variant="caption" display="block" mt={0.5}>
+                    {new Date(mostRecentPhoto.date_time).toLocaleDateString()}
+                  </Typography>
+                </Box>
+              )}
+
+              {/* Most Commented Photo */}
+              {mostCommentedPhoto && (
+                <Box>
+                  <Typography variant="subtitle2" gutterBottom>Most Commented</Typography>
+                  <Link to={`/photos/${userId}/${getPhotoIndex(mostCommentedPhoto._id)}`}>
+                    <CardMedia
+                      component="img"
+                      image={`/images/${mostCommentedPhoto.file_name}`}
+                      alt="Most commented photo"
+                      style={{ width: 150, height: 150, objectFit: 'cover', borderRadius: 4, border: '1px solid #ccc' }}
+                    />
+                  </Link>
+                  <Typography variant="caption" display="block" mt={0.5}>
+                    {mostCommentedPhoto.comments?.length || 0} comments
+                  </Typography>
+                </Box>
+              )}
+            </Box>
+          </Box>
+        )}
+
+        {/* NEW SECTION: Mentions */}
+        {mentions && mentions.length > 0 && (
+          <Box mt={4}>
+            <Typography variant="h6" gutterBottom>Mentions</Typography>
+            <Box display="flex" gap={4} flexWrap="wrap">
+              {mentions.map((mention) => (
+                <Box key={mention._id} style={{ maxWidth: 150 }}>
+                  <Link to={`/photos/${mention.user_id}`}>
+                    <CardMedia
+                      component="img"
+                      image={`/images/${mention.file_name}`}
+                      alt="Mentioned photo"
+                      style={{ width: 150, height: 150, objectFit: 'cover', borderRadius: 4, border: '1px solid #ccc' }}
+                    />
+                  </Link>
+                  <Typography variant="caption" display="block" mt={0.5}>
+                    Photo by <Link to={`/users/${mention.user_id}`}>{mention.first_name} {mention.last_name}</Link>
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
         )}
 
       </CardContent>
