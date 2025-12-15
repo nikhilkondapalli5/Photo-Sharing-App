@@ -100,18 +100,15 @@ function TopBar() {
                 Logout
               </Button>
 
-              {/* Add Photo only when viewing your own page */}
-              {currentUser._id === userId && (
-                <Button variant="contained" color="secondary" component="label">
-                  Add Photo
-                  <input
-                    type="file"
-                    hidden
-                    accept="image/*"
-                    onChange={(e) => handleUpload(e)}
-                  />
-                </Button>
-              )}
+              <Button variant="contained" color="secondary" component="label">
+                Add Photo
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*"
+                  onChange={(e) => handleUpload(e)}
+                />
+              </Button>
             </>
           ) : (
             <Typography variant="body1" color="inherit">
