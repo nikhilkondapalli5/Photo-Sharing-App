@@ -8,11 +8,10 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MentionsInput, Mention } from 'react-mentions';
+import { io } from "socket.io-client";
 import useStore from '../../lib/store';
 import { fetchUserPhotos, fetchUser, addComment, toggleLike, deletePhoto, deleteComment, fetchUsers } from '../../lib/api';
 import './styles.css';
-
-import { io } from "socket.io-client";
 
 const socket = io("http://localhost:3001", {
   withCredentials: true
@@ -84,11 +83,11 @@ function UserPhotos({ userId, photoIndex }) {
     // react-mentions default markup is @[display](id)
     const mentionRegex = /@\[(.*?)\]\((.*?)\)/g;
     const mentions = [];
-    let match;
-
     // Find all matches
-    while ((match = mentionRegex.exec(rawText)) !== null) {
+    let match = mentionRegex.exec(rawText);
+    while (match !== null) {
       mentions.push(match[2]); // The ID is in the second capturing group
+      match = mentionRegex.exec(rawText);
     }
 
     // Replace markup with just the display name for the stored comment text
@@ -151,11 +150,11 @@ function UserPhotos({ userId, photoIndex }) {
       queryClient.setQueryData(['photos', userId], (oldPhotos) => {
         if (!oldPhotos) return oldPhotos;
 
-        return oldPhotos.map(photo =>
+        return oldPhotos.map(photo => (
           photo._id === data.photoId
             ? { ...photo, likes: data.likeList }
             : photo
-        );
+        ));
       });
     });
 

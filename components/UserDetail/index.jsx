@@ -31,7 +31,8 @@ function UserDetail({ userId }) {
   });
 
   // Fetch mentions
-  const { data: mentions, isLoading: isLoadingMentions } = useQuery({
+  // Fetch mentions
+  const { data: mentions } = useQuery({
     queryKey: ['userMentions', userId],
     queryFn: () => fetchUserMentions(userId),
     enabled: !!userId,

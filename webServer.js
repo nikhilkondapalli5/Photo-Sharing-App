@@ -15,6 +15,7 @@ import path, { dirname } from 'path';
 import multer from "multer";
 import http from "http";
 import { Server as SocketIOServer } from "socket.io";
+import fs from "fs";
 
 // ToDO - Your submission should work without this line. Comment out or delete this line for tests and before submission!
 // import models from "./modelData/photoApp.js";
@@ -642,7 +643,6 @@ app.delete('/comments/:commentId', requireAuth, async (req, res) => {
 });
 
 
-import fs from "fs";
 
 app.delete('/photos/:photoId', requireAuth, async (req, res) => {
   const { photoId } = req.params;
@@ -713,12 +713,15 @@ app.delete('/user/:id', requireAuth, async (req, res) => {
     );
 
     // 4. Destroy session
-    req.session.destroy(() => {
-      return res.status(200).send("User account deleted");
+    await new Promise((resolve, reject) => {
+      req.session.destroy((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
     });
+    return res.status(200).send("User account deleted");
 
   } catch (err) {
-    console.error(err);
     return res.status(500).send("Error deleting user");
   }
 });
