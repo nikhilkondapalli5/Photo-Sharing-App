@@ -164,13 +164,13 @@ function UserDetail({ userId }) {
         )}
 
         {/* NEW SECTION: Mentions */}
-        {mentions && mentions.length > 0 && (
-          <Box mt={4}>
-            <Typography variant="h6" gutterBottom>Mentions</Typography>
+        <Box mt={4}>
+          <Typography variant="h6" gutterBottom>Mentions</Typography>
+          {mentions && mentions.length > 0 ? (
             <Box display="flex" gap={4} flexWrap="wrap">
               {mentions.map((mention) => (
                 <Box key={mention._id} style={{ maxWidth: 150 }}>
-                  <Link to={`/photos/${mention.user_id}`}>
+                  <Link to={`/photos/${mention.user_id}/${mention.index}`}>
                     <CardMedia
                       component="img"
                       image={`/images/${mention.file_name}`}
@@ -184,8 +184,12 @@ function UserDetail({ userId }) {
                 </Box>
               ))}
             </Box>
-          </Box>
-        )}
+          ) : (
+            <Typography variant="body2" color="textSecondary">
+              No mentions found for this user.
+            </Typography>
+          )}
+        </Box>
 
       </CardContent>
     </Card>

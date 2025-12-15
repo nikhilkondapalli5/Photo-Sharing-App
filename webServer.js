@@ -540,12 +540,27 @@ app.get('/user/:id/mentions', requireAuth, async (req, res) => {
     // Transform to return relevant info
     const mentionsList = await Promise.all(photos.map(async (photo) => {
       const owner = await User.findById(photo.user_id, 'first_name last_name').exec();
+
+      // Fetch all photos for this owner to determine the index
+      // Must use the same sorting logic as /photosOfUser/:id
+      const ownerPhotos = await Photo.find({ user_id: photo.user_id }).exec();
+
+      ownerPhotos.sort((a, b) => {
+        if ((b.likes?.length || 0) !== (a.likes?.length || 0)) {
+          return (b.likes?.length || 0) - (a.likes?.length || 0);
+        }
+        return new Date(b.date_time) - new Date(a.date_time);
+      });
+
+      const index = ownerPhotos.findIndex(p => p._id.toString() === photo._id.toString());
+
       return {
         _id: photo._id,
         file_name: photo.file_name,
         user_id: photo.user_id,
         first_name: owner.first_name,
-        last_name: owner.last_name
+        last_name: owner.last_name,
+        index: index // Add the index here
       };
     }));
 
