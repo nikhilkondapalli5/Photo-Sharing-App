@@ -1,86 +1,86 @@
-# Project 3: State, Sessions and Input (React + Vite + Axios + TanStack Query + Zustand)
+# Photo Sharing App
+
+A full-stack photo sharing application built with the MERN stack (MongoDB, Express, React, Node.js). This application allows users to share photos, comment with rich text features like @mentions, like photos, and manage their profiles, all with real-time updates.
+
+## Features
+
+-   **User Authentication**: Secure login and registration system with session management.
+-   **Photo Management**: Upload new photos and delete existing ones.
+-   **Interactive Comments**:
+    -   Add comments to photos.
+    -   **@Mentions**: Tag other users in comments using `@`.
+    -   **Real-time Updates**: Comments appear instantly for all users without refreshing (powered by Socket.io).
+-   **Likes System**: Like/unlike photos with real-time counter updates.
+-   **User Profiles**:
+    -   View user details and their photo collections.
+    -   "Highlights" section showing a user's most recent and most commented photos.
+    -   See where a user has been mentioned.
+-   **Account Management**: Option to delete user account (cascades to delete all user's photos and comments).
+-   **Responsive Design**: Built with Material UI for a polished look.
+
+## Tech Stack
+
+-   **Frontend**: React, Vite, Material UI (@mui/material), Axios, TanStack Query, Zustand (State Management).
+-   **Backend**: Node.js, Express.js.
+-   **Database**: MongoDB with Mongoose ODM.
+-   **Real-time**: Socket.io.
+-   **Storage**: Local file storage for images (Multer).
 
 ## Prerequisites
-- Node.js LTS (>= 18)
-- npm (>= 9)
-- MongoDB running locally on 127.0.0.1
 
-## What you will do
-- Refactor data fetching to use TanStack Query
-- Manage shared state with Zustand
-- Add user login/logout functionality
-- Add comment functionality
-- Add photo upload functionality
-- Add user registration with passwords
+-   Node.js LTS (>= 18)
+-   npm (>= 9)
+-   MongoDB running locally on `127.0.0.1:27017`
 
-## Install
-```bash
-npm install
-npm i @tanstack/react-query
-npm i zustand
-npm install express-session
-npm install multer
-```
+## Installation
 
-If you need to install test deps:
-```bash
-cd test && npm install && cd ..
-```
+1.  Clone the repository:
+    ```bash
+    git clone https://github.com/nikhilkondapalli5/Photo-Sharing-App.git
+    cd Photo-Sharing-App
+    ```
 
-## Load the database
-1) Make sure MongoDB is running locally.
-2) Load demo data:
-```bash
-node loadDatabase.js
-```
-This clears and reloads `User`, `Photo`, and a single `SchemaInfo` document into the `project3` database.
+2.  Install dependencies:
+    ```bash
+    npm install
+    ```
 
-**Note:** Make sure your `webServer.js` connects to `mongodb://127.0.0.1/project3`.
+## Running the Application
 
-## Run client + server together
-```bash
-npm run dev
-```
-- Client (Vite): http://localhost:3000
-- Server (Express): http://localhost:3001
+1.  **Start MongoDB**: Ensure your local MongoDB instance is running.
 
-Individual scripts:
-```bash
-npm run server   # nodemon webServer.js (port 3001)
-npm run client   # vite (port 3000)
-```
+2.  **Load Initial Data** (Optional but recommended for testing):
+    ```bash
+    node loadDatabase.js
+    ```
+    *This resets the `project4` database with sample users and photos.*
 
-## API endpoints
-- `POST /admin/login` → login user (requires login_name, password)
-- `POST /admin/logout` → logout user
-- `GET /user/list` → [{ _id, first_name, last_name }] (requires auth)
-- `GET /user/:id` → user detail { _id, first_name, last_name, location, description, occupation } (requires auth)
-- `GET /photosOfUser/:id` → user's photos with comments (requires auth)
-- `POST /commentsOfPhoto/:photo_id` → add comment to photo (requires auth, body: { comment })
-- `POST /photos/new` → upload photo (requires auth, multipart form data)
-- `POST /user` → register new user (body: { login_name, password, first_name, last_name, location, description, occupation })
+3.  **Start the App**:
+    Run both client and server concurrently:
+    ```bash
+    npm run dev
+    ```
+    -   **Client**: http://localhost:3000
+    -   **Server**: http://localhost:3001
 
-## Testing (backend)
-From `test` directory:
-```bash
-npm install   # if not already
-npm test
-```
+## API Endpoints
 
-**Important:** Run `loadDatabase.js` before running tests, as tests assume the database has only the objects from `loadDatabase.js`.
+### Authentication
+-   `POST /admin/login`: Login user.
+-   `POST /admin/logout`: Logout user.
+-   `POST /user`: Register a new user.
 
-## Linting
-```bash
-npm run lint
-```
-Fix issues:
-```bash
-npm run lint:fix
-```
+### Users
+-   `GET /user/list`: List all users (requires auth).
+-   `GET /user/:id`: Get user details.
+-   `GET /user/:id/highlights`: Get user's most recent and most commented photos.
+-   `GET /user/:id/mentions`: Get photos where the user is mentioned.
+-   `DELETE /user/:id`: Delete user account.
 
-## Common issues
-- Mongo not running → start MongoDB before `loadDatabase.js` and `npm run server`.
-- Port conflicts → Vite uses 3000, server uses 3001. Adjust if needed.
-- Database name → make sure `webServer.js` connects to `project3` database (not `project2`).
-- Session cookies → tests require proper session cookie handling with express-session.
-- File uploads → ensure `images` directory exists for photo uploads.
+### Photos & Comments
+-   `GET /photosOfUser/:id`: Get all photos for a user.
+-   `POST /photos/new`: Upload a new photo.
+-   `DELETE /photos/:photoId`: Delete a photo.
+-   `POST /commentsOfPhoto/:photo_id`: Add a comment (supports `mentions` array).
+-   `DELETE /comments/:commentId`: Delete a comment.
+-   `POST /photos/like/:photoId`: Like/Unlike a photo.
